@@ -7,14 +7,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
 	_ "github.com/go-sql-driver/mysql"
 	"github.com/spf13/cobra"
-	"github.com/steveyegge/gastown/internal/cli"
 	"github.com/steveyegge/gastown/internal/beads"
+	"github.com/steveyegge/gastown/internal/cli"
 	"github.com/steveyegge/gastown/internal/config"
 	"github.com/steveyegge/gastown/internal/constants"
 	"github.com/steveyegge/gastown/internal/deps"
@@ -158,15 +157,9 @@ func runInstall(cmd *cobra.Command, args []string) error {
 
 			// Preflight: check Dolt port availability before creating any files.
 			// A port conflict would leave a partial install that needs --force to retry.
-			port := doltserver.DefaultPort
-			if installDoltPort != 0 {
-				port = installDoltPort
-				os.Setenv("GT_DOLT_PORT", strconv.Itoa(port))
-			} else if p := os.Getenv("GT_DOLT_PORT"); p != "" {
-				if envPort, err := strconv.Atoi(p); err == nil {
-					port = envPort
-				}
-			}
+			// Keep GT_DOLT_PORT and BEADS_DOLT_PORT aligned so gt and bd target the
+			// same Dolt server during install.
+			port := normalizeInstallDoltPortEnv(absPath)
 			if err := doltserver.CheckPortAvailable(port); err != nil {
 				// Port is in use — but if a Dolt server is already running
 				// on it, we can reuse it instead of starting a new one.
@@ -498,6 +491,13 @@ func runInstall(cmd *cobra.Command, args []string) error {
 	fmt.Printf("Note: Dolt server is running (stop with %s)\n", style.Dim.Render("gt dolt stop"))
 
 	return nil
+}
+
+// normalizeInstallDoltPortEnv resolves the Dolt port for install and ensures
+// both GT_DOLT_PORT and BEADS_DOLT_PORT point to it. This prevents split-brain
+// installs where gt and bd target different servers.
+func normalizeInstallDoltPortEnv(townRoot string) int {
+	return doltserver.NormalizePortEnv(townRoot, installDoltPort)
 }
 
 // createTownRootAgentMDs creates a minimal, non-role-specific CLAUDE.md at the

@@ -13,11 +13,11 @@ import (
 	"unicode"
 
 	"github.com/steveyegge/gastown/internal/beads"
-	"github.com/steveyegge/gastown/internal/hooks"
 	"github.com/steveyegge/gastown/internal/config"
 	"github.com/steveyegge/gastown/internal/constants"
 	"github.com/steveyegge/gastown/internal/doltserver"
 	"github.com/steveyegge/gastown/internal/git"
+	"github.com/steveyegge/gastown/internal/hooks"
 	"github.com/steveyegge/gastown/internal/templates/commands"
 	"github.com/steveyegge/gastown/internal/util"
 )
@@ -298,6 +298,11 @@ func (m *Manager) AddRig(opts AddRigOptions) (*Rig, error) {
 			return nil, fmt.Errorf("rig name %q is reserved for town-level infrastructure", opts.Name)
 		}
 	}
+
+	// Keep GT_DOLT_PORT and BEADS_DOLT_PORT aligned before any dolt/bd calls.
+	// Rig add uses both code paths; split env values can make InitRig and bd
+	// config target different servers.
+	normalizeDoltPortEnvForRigOps(m.townRoot)
 
 	// Dolt server is required — refuse to proceed without it.
 	// Check early to fail fast before expensive clone operations.
@@ -777,6 +782,12 @@ Use crew for your own workspace. Polecats are for batch work dispatch.
 
 	success = true
 	return m.loadRig(opts.Name, m.config.Rigs[opts.Name])
+}
+
+// normalizeDoltPortEnvForRigOps resolves the Dolt port for rig operations and
+// ensures GT_DOLT_PORT and BEADS_DOLT_PORT are aligned.
+func normalizeDoltPortEnvForRigOps(townRoot string) int {
+	return doltserver.NormalizePortEnv(townRoot, 0)
 }
 
 // saveRigConfig writes the rig configuration to config.json.

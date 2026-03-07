@@ -1415,3 +1415,61 @@ func TestBareCloneDefaultBranch(t *testing.T) {
 		t.Errorf("DefaultBranch() = %q, want %q", got, "master")
 	}
 }
+
+func TestNormalizeDoltPortEnvForRigOps_GTWins(t *testing.T) {
+	t.Setenv("GT_DOLT_PORT", "13902")
+	t.Setenv("BEADS_DOLT_PORT", "3307")
+
+	port := normalizeDoltPortEnvForRigOps(t.TempDir())
+	if port != 13902 {
+		t.Fatalf("port = %d, want %d", port, 13902)
+	}
+	if got := os.Getenv("GT_DOLT_PORT"); got != "13902" {
+		t.Fatalf("GT_DOLT_PORT = %q, want %q", got, "13902")
+	}
+	if got := os.Getenv("BEADS_DOLT_PORT"); got != "13902" {
+		t.Fatalf("BEADS_DOLT_PORT = %q, want %q", got, "13902")
+	}
+}
+
+func TestNormalizeDoltPortEnvForRigOps_TownConfigBeatsStaleBeadsEnv(t *testing.T) {
+	townRoot := t.TempDir()
+	mayorDir := filepath.Join(townRoot, "mayor")
+	if err := os.MkdirAll(mayorDir, 0755); err != nil {
+		t.Fatalf("mkdir mayor: %v", err)
+	}
+	daemonJSON := `{"type":"daemon-patrol-config","version":1,"env":{"GT_DOLT_PORT":"13902"}}`
+	if err := os.WriteFile(filepath.Join(mayorDir, "daemon.json"), []byte(daemonJSON), 0644); err != nil {
+		t.Fatalf("write daemon.json: %v", err)
+	}
+
+	t.Setenv("GT_DOLT_PORT", "")
+	t.Setenv("BEADS_DOLT_PORT", "3307")
+
+	port := normalizeDoltPortEnvForRigOps(townRoot)
+	if port != 13902 {
+		t.Fatalf("port = %d, want %d", port, 13902)
+	}
+	if got := os.Getenv("GT_DOLT_PORT"); got != "13902" {
+		t.Fatalf("GT_DOLT_PORT = %q, want %q", got, "13902")
+	}
+	if got := os.Getenv("BEADS_DOLT_PORT"); got != "13902" {
+		t.Fatalf("BEADS_DOLT_PORT = %q, want %q", got, "13902")
+	}
+}
+
+func TestNormalizeDoltPortEnvForRigOps_DefaultIgnoresBeadsInput(t *testing.T) {
+	t.Setenv("GT_DOLT_PORT", "")
+	t.Setenv("BEADS_DOLT_PORT", "13902")
+
+	port := normalizeDoltPortEnvForRigOps(t.TempDir())
+	if port != doltserver.DefaultPort {
+		t.Fatalf("port = %d, want %d", port, doltserver.DefaultPort)
+	}
+	if got := os.Getenv("GT_DOLT_PORT"); got != "3307" {
+		t.Fatalf("GT_DOLT_PORT = %q, want %q", got, "3307")
+	}
+	if got := os.Getenv("BEADS_DOLT_PORT"); got != "3307" {
+		t.Fatalf("BEADS_DOLT_PORT = %q, want %q", got, "3307")
+	}
+}

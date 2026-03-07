@@ -248,3 +248,79 @@ func TestPersistentPreRunMalformedAgentRegistry(t *testing.T) {
 		t.Fatalf("GetProcessNames(claude) after malformed registry = %v, want builtin [node claude ...]", got)
 	}
 }
+
+func TestPersistentPreRun_NormalizesDoltPortEnv(t *testing.T) {
+	townRoot := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(townRoot, "mayor"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(townRoot, "mayor", "town.json"), []byte("{}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	daemonJSON := `{"type":"daemon-patrol-config","version":1,"env":{"GT_DOLT_PORT":"13902"}}`
+	if err := os.WriteFile(filepath.Join(townRoot, "mayor", "daemon.json"), []byte(daemonJSON), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	origDir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(townRoot); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(origDir) })
+
+	t.Setenv("GT_DOLT_PORT", "")
+	t.Setenv("BEADS_DOLT_PORT", "")
+
+	cmd := &cobra.Command{Use: "status"}
+	if err := persistentPreRun(cmd, nil); err != nil {
+		t.Fatalf("persistentPreRun: %v", err)
+	}
+
+	if got := os.Getenv("GT_DOLT_PORT"); got != "13902" {
+		t.Fatalf("GT_DOLT_PORT = %q, want %q", got, "13902")
+	}
+	if got := os.Getenv("BEADS_DOLT_PORT"); got != "13902" {
+		t.Fatalf("BEADS_DOLT_PORT = %q, want %q", got, "13902")
+	}
+}
+
+func TestPersistentPreRun_DoesNotNormalizeForInstall(t *testing.T) {
+	townRoot := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(townRoot, "mayor"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(townRoot, "mayor", "town.json"), []byte("{}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	daemonJSON := `{"type":"daemon-patrol-config","version":1,"env":{"GT_DOLT_PORT":"13902"}}`
+	if err := os.WriteFile(filepath.Join(townRoot, "mayor", "daemon.json"), []byte(daemonJSON), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	origDir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(townRoot); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(origDir) })
+
+	t.Setenv("GT_DOLT_PORT", "")
+	t.Setenv("BEADS_DOLT_PORT", "")
+
+	cmd := &cobra.Command{Use: "install"}
+	if err := persistentPreRun(cmd, nil); err != nil {
+		t.Fatalf("persistentPreRun: %v", err)
+	}
+
+	if got := os.Getenv("GT_DOLT_PORT"); got != "" {
+		t.Fatalf("GT_DOLT_PORT = %q, want empty", got)
+	}
+	if got := os.Getenv("BEADS_DOLT_PORT"); got != "" {
+		t.Fatalf("BEADS_DOLT_PORT = %q, want empty", got)
+	}
+}
