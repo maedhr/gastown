@@ -299,10 +299,19 @@ func (c *DoltServerReachableCheck) Run(ctx *CheckContext) *CheckResult {
 // Rigs without explicit host/port fall back to the default local server (127.0.0.1:3307).
 func (c *DoltServerReachableCheck) findServerModeRigsByAddr(townRoot string) map[string][]string {
 	result := make(map[string][]string)
+	cfg := doltserver.DefaultConfig(townRoot)
+	defaultHost := cfg.Host
+	if defaultHost == "" {
+		defaultHost = "127.0.0.1"
+	}
+	defaultPort := cfg.Port
+	if defaultPort == 0 {
+		defaultPort = doltserver.DefaultPort
+	}
 
 	// Check town-level beads (hq)
 	townBeadsDir := filepath.Join(townRoot, ".beads")
-	if addr, ok := c.getServerAddr(townBeadsDir); ok {
+	if addr, ok := c.getServerAddr(townBeadsDir, defaultHost, defaultPort); ok {
 		result[addr] = append(result[addr], "hq")
 	}
 
@@ -315,7 +324,7 @@ func (c *DoltServerReachableCheck) findServerModeRigsByAddr(townRoot string) map
 		if _, err := os.Stat(beadsDir); os.IsNotExist(err) {
 			beadsDir = filepath.Join(townRoot, rigName, ".beads")
 		}
-		if addr, ok := c.getServerAddr(beadsDir); ok {
+		if addr, ok := c.getServerAddr(beadsDir, defaultHost, defaultPort); ok {
 			result[addr] = append(result[addr], rigName)
 		}
 	}
@@ -325,7 +334,7 @@ func (c *DoltServerReachableCheck) findServerModeRigsByAddr(townRoot string) map
 
 // getServerAddr reads metadata.json and returns the configured server address if dolt_mode is "server".
 // Returns the address string (host:port) and true if server mode is configured.
-func (c *DoltServerReachableCheck) getServerAddr(beadsDir string) (string, bool) {
+func (c *DoltServerReachableCheck) getServerAddr(beadsDir, defaultHost string, defaultPort int) (string, bool) {
 	metadataPath := filepath.Join(beadsDir, "metadata.json")
 	data, err := os.ReadFile(metadataPath)
 	if err != nil {
@@ -346,10 +355,16 @@ func (c *DoltServerReachableCheck) getServerAddr(beadsDir string) (string, bool)
 	host := metadata.DoltServerHost
 	port := metadata.DoltServerPort
 	if host == "" {
-		host = "127.0.0.1"
+		host = defaultHost
+		if host == "" {
+			host = "127.0.0.1"
+		}
 	}
 	if port == 0 {
-		port = doltserver.DefaultPort
+		port = defaultPort
+		if port == 0 {
+			port = doltserver.DefaultPort
+		}
 	}
 	return net.JoinHostPort(host, strconv.Itoa(port)), true
 }

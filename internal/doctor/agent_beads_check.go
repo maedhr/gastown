@@ -42,6 +42,16 @@ type rigInfo struct {
 	beadsPath string // full path to beads directory relative to town root
 }
 
+// hasIssueMetadata returns true when the issue came from the issues table and
+// carries metadata that can be validated (type or labels). Wisp fallback entries
+// may contain only IDs, so missing labels there are not actionable.
+func hasIssueMetadata(issue *beads.Issue) bool {
+	if issue == nil {
+		return false
+	}
+	return issue.Type != "" || len(issue.Labels) > 0
+}
+
 // Run checks if agent beads exist for all expected agents.
 func (c *AgentBeadsCheck) Run(ctx *CheckContext) *CheckResult {
 	// Load routes to get prefixes (routes.jsonl is source of truth for prefixes)
@@ -117,8 +127,8 @@ func (c *AgentBeadsCheck) Run(ctx *CheckContext) *CheckResult {
 	// don't expose labels in their list output).
 	checkAgentBead := func(id string) {
 		if issue, exists := allAgentBeads[id]; exists {
-			// Found in issues table — check label
-			if !beads.HasLabel(issue, "gt:agent") {
+			// Only validate labels when metadata came from issues table.
+			if hasIssueMetadata(issue) && !beads.HasLabel(issue, "gt:agent") {
 				missingLabel = append(missingLabel, id)
 			}
 		} else if !allWispIDs[id] {

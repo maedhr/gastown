@@ -97,18 +97,31 @@ func TestGetServerAddr(t *testing.T) {
 
 	tests := []struct {
 		name     string
+		defHost  string
+		defPort  int
 		host     string
 		port     int
 		wantAddr string
 		wantOK   bool
 	}{
 		{
+			name:     "defaults to configured host and port",
+			defHost:  "127.0.0.1",
+			defPort:  13754,
+			wantAddr: "127.0.0.1:13754",
+			wantOK:   true,
+		},
+		{
 			name:     "defaults to 127.0.0.1:3307",
+			defHost:  "127.0.0.1",
+			defPort:  3307,
 			wantAddr: "127.0.0.1:3307",
 			wantOK:   true,
 		},
 		{
 			name:     "explicit IPv4 host and port",
+			defHost:  "127.0.0.1",
+			defPort:  3307,
 			host:     "10.0.0.5",
 			port:     3308,
 			wantAddr: "10.0.0.5:3308",
@@ -116,12 +129,16 @@ func TestGetServerAddr(t *testing.T) {
 		},
 		{
 			name:     "IPv6 host gets bracketed",
+			defHost:  "127.0.0.1",
+			defPort:  3307,
 			host:     "::1",
 			wantAddr: "[::1]:3307",
 			wantOK:   true,
 		},
 		{
 			name:     "IPv6 host with explicit port",
+			defHost:  "127.0.0.1",
+			defPort:  3307,
 			host:     "::1",
 			port:     3309,
 			wantAddr: "[::1]:3309",
@@ -129,6 +146,8 @@ func TestGetServerAddr(t *testing.T) {
 		},
 		{
 			name:     "explicit host with default port",
+			defHost:  "127.0.0.1",
+			defPort:  3307,
 			host:     "dolt.example.com",
 			wantAddr: "dolt.example.com:3307",
 			wantOK:   true,
@@ -140,7 +159,7 @@ func TestGetServerAddr(t *testing.T) {
 			beadsDir := filepath.Join(t.TempDir(), ".beads")
 			setupServerMetadata(t, beadsDir, tt.host, tt.port)
 
-			addr, ok := check.getServerAddr(beadsDir)
+			addr, ok := check.getServerAddr(beadsDir, tt.defHost, tt.defPort)
 			if ok != tt.wantOK {
 				t.Fatalf("getServerAddr() ok = %v, want %v", ok, tt.wantOK)
 			}
@@ -166,7 +185,7 @@ func TestGetServerAddr_NotServerMode(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, ok := check.getServerAddr(beadsDir)
+	_, ok := check.getServerAddr(beadsDir, "127.0.0.1", 3307)
 	if ok {
 		t.Error("getServerAddr() returned ok=true for local mode, want false")
 	}
@@ -174,7 +193,7 @@ func TestGetServerAddr_NotServerMode(t *testing.T) {
 
 func TestGetServerAddr_NoMetadata(t *testing.T) {
 	check := NewDoltServerReachableCheck()
-	_, ok := check.getServerAddr(filepath.Join(t.TempDir(), "nonexistent"))
+	_, ok := check.getServerAddr(filepath.Join(t.TempDir(), "nonexistent"), "127.0.0.1", 3307)
 	if ok {
 		t.Error("getServerAddr() returned ok=true for missing metadata, want false")
 	}
@@ -295,4 +314,3 @@ func TestDoltOrphanedDatabaseCheck_Name(t *testing.T) {
 		t.Errorf("expected name 'dolt-orphaned-databases', got %q", check.Name())
 	}
 }
-
