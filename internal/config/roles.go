@@ -55,8 +55,9 @@ type RoleSessionConfig struct {
 	// NeedsPreSync indicates if workspace needs git sync before starting.
 	NeedsPreSync bool `toml:"needs_pre_sync"`
 
-	// StartCommand is the command to run after creating the session.
-	// Default: "exec claude --dangerously-skip-permissions"
+	// StartCommand is an optional explicit override command to run after
+	// creating the session. When empty, startup goes through runtime agent
+	// resolution instead of pinning a specific CLI.
 	StartCommand string `toml:"start_command,omitempty"`
 }
 
@@ -283,4 +284,3 @@ func ExpandPattern(pattern, townRoot, rig, name, role, prefix string) string {
 	result = strings.ReplaceAll(result, "{prefix}", prefix)
 	return result
 }
-

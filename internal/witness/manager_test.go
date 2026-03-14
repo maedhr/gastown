@@ -1,10 +1,14 @@
 package witness
 
 import (
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/steveyegge/gastown/internal/beads"
+	"github.com/steveyegge/gastown/internal/config"
 )
 
 func TestBuildWitnessStartCommand_UsesRoleConfig(t *testing.T) {
@@ -84,4 +88,75 @@ func TestBuildWitnessStartCommand_AgentOverrideWins(t *testing.T) {
 	if !strings.Contains(got, "GT_ROLE=gastown/witness") {
 		t.Errorf("expected GT_ROLE=gastown/witness in command, got %q", got)
 	}
+}
+
+func TestBuildWitnessStartCommand_UsesResolvedTownDefaultAgent(t *testing.T) {
+	townRoot := t.TempDir()
+	writeAgentStub(t, townRoot, "codex")
+
+	settings := config.NewTownSettings()
+	settings.DefaultAgent = "codex"
+	if err := config.SaveTownSettings(config.TownSettingsPath(townRoot), settings); err != nil {
+		t.Fatalf("SaveTownSettings: %v", err)
+	}
+
+	got, err := buildWitnessStartCommand(filepath.Join(townRoot, "gastown"), "gastown", townRoot, "", "", nil)
+	if err != nil {
+		t.Fatalf("buildWitnessStartCommand: %v", err)
+	}
+
+	if !strings.Contains(got, "codex") {
+		t.Fatalf("expected resolved codex command, got %q", got)
+	}
+	if strings.Contains(got, "claude --dangerously-skip-permissions") {
+		t.Fatalf("did not expect hardcoded claude command, got %q", got)
+	}
+}
+
+func TestBuildWitnessStartCommand_ExplicitOverrideStillWinsWithNonClaudeDefault(t *testing.T) {
+	townRoot := t.TempDir()
+	writeAgentStub(t, townRoot, "codex")
+
+	settings := config.NewTownSettings()
+	settings.DefaultAgent = "codex"
+	if err := config.SaveTownSettings(config.TownSettingsPath(townRoot), settings); err != nil {
+		t.Fatalf("SaveTownSettings: %v", err)
+	}
+
+	roleCfg := &beads.RoleConfig{
+		StartCommand: "exec echo explicit-witness-override",
+	}
+	got, err := buildWitnessStartCommand(filepath.Join(townRoot, "gastown"), "gastown", townRoot, "", "", roleCfg)
+	if err != nil {
+		t.Fatalf("buildWitnessStartCommand: %v", err)
+	}
+
+	want := "exec env -u CLAUDECODE NODE_OPTIONS='' echo explicit-witness-override"
+	if got != want {
+		t.Fatalf("buildWitnessStartCommand = %q, want %q", got, want)
+	}
+}
+
+func writeAgentStub(t *testing.T, stubDir, name string) {
+	t.Helper()
+
+	binDir := filepath.Join(stubDir, "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatalf("mkdir bin: %v", err)
+	}
+
+	path := filepath.Join(binDir, name)
+	stub := []byte("#!/bin/sh\nexit 0\n")
+	mode := os.FileMode(0o755)
+	if runtime.GOOS == "windows" {
+		path += ".cmd"
+		stub = []byte("@echo off\r\nexit /b 0\r\n")
+		mode = 0o644
+	}
+	if err := os.WriteFile(path, stub, mode); err != nil {
+		t.Fatalf("write %s stub: %v", name, err)
+	}
+
+	originalPath := os.Getenv("PATH")
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+originalPath)
 }

@@ -454,35 +454,24 @@ func (d *Daemon) getNeedsPreSync(config *beads.RoleConfig, parsed *ParsedIdentit
 // Uses role config if available, then role-based agent selection, then hardcoded defaults.
 // Includes beacon + role-specific instructions in the CLI prompt.
 func (d *Daemon) getStartCommand(roleConfig *beads.RoleConfig, parsed *ParsedIdentity) string {
-	// Role config start_command: only use when the resolved agent is Claude.
-	// Built-in role TOMLs hardcode "exec claude ..." which bypasses the
-	// declarative agent resolution system. Fall through to agent resolution
-	// so non-Claude agents (copilot, codex, etc.) get the correct command.
 	if roleConfig != nil && roleConfig.StartCommand != "" {
-		rigPath := ""
-		if parsed != nil && parsed.RigName != "" {
-			rigPath = filepath.Join(d.config.TownRoot, parsed.RigName)
+		cmd := beads.ExpandRolePattern(roleConfig.StartCommand, d.config.TownRoot, parsed.RigName, parsed.AgentName, parsed.RoleType, session.PrefixFor(parsed.RigName))
+		// Prepend env sanitization: CLAUDECODE causes Claude Code to
+		// reject startup (nested session detection) when inherited from
+		// tmux server environment. NODE_OPTIONS can contain debugger flags
+		// that crash Claude's Node.js runtime.
+		//
+		// The start_command may begin with "exec " (a shell builtin). Since
+		// env(1) treats its first non-option argument as the binary to run,
+		// "env ... exec claude" fails (exec is not a binary). We strip the
+		// "exec " prefix and re-add it before env so the shell processes it:
+		//   exec env -u CLAUDECODE NODE_OPTIONS='' claude ...
+		if strings.HasPrefix(cmd, "exec ") {
+			cmd = "exec env -u CLAUDECODE NODE_OPTIONS='' " + cmd[len("exec "):]
+		} else {
+			cmd = "env -u CLAUDECODE NODE_OPTIONS='' " + cmd
 		}
-		rc := config.ResolveRoleAgentConfig(parsed.RoleType, d.config.TownRoot, rigPath)
-		if config.IsResolvedAgentClaude(rc) {
-			cmd := beads.ExpandRolePattern(roleConfig.StartCommand, d.config.TownRoot, parsed.RigName, parsed.AgentName, parsed.RoleType, session.PrefixFor(parsed.RigName))
-			// Prepend env sanitization: CLAUDECODE causes Claude Code to
-			// reject startup (nested session detection) when inherited from
-			// tmux server environment. NODE_OPTIONS can contain debugger flags
-			// that crash Claude's Node.js runtime.
-			//
-			// The start_command may begin with "exec " (a shell builtin). Since
-			// env(1) treats its first non-option argument as the binary to run,
-			// "env ... exec claude" fails (exec is not a binary). We strip the
-			// "exec " prefix and re-add it before env so the shell processes it:
-			//   exec env -u CLAUDECODE NODE_OPTIONS='' claude ...
-			if strings.HasPrefix(cmd, "exec ") {
-				cmd = "exec env -u CLAUDECODE NODE_OPTIONS='' " + cmd[len("exec "):]
-			} else {
-				cmd = "env -u CLAUDECODE NODE_OPTIONS='' " + cmd
-			}
-			return cmd
-		}
+		return cmd
 	}
 
 	rigPath := ""

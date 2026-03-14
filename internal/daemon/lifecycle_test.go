@@ -6,8 +6,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
+	"github.com/steveyegge/gastown/internal/beads"
+	"github.com/steveyegge/gastown/internal/config"
 	"github.com/steveyegge/gastown/internal/session"
 )
 
@@ -76,6 +80,79 @@ func TestParseLifecycleRequest_Cycle(t *testing.T) {
 			t.Errorf("parseLifecycleRequest(subject=%q, body=%q) action = %s, expected %s", tc.subject, tc.body, result.Action, tc.expected)
 		}
 	}
+}
+
+func TestGetStartCommand_UsesResolvedRuntimeAgentWhenNoOverride(t *testing.T) {
+	townRoot := t.TempDir()
+	writeDaemonAgentStub(t, townRoot, "codex")
+
+	settings := config.NewTownSettings()
+	settings.DefaultAgent = "codex"
+	if err := config.SaveTownSettings(config.TownSettingsPath(townRoot), settings); err != nil {
+		t.Fatalf("SaveTownSettings: %v", err)
+	}
+
+	d := &Daemon{
+		config: &Config{TownRoot: townRoot},
+		logger: log.New(io.Discard, "", 0),
+	}
+	parsed := &ParsedIdentity{RoleType: "witness", RigName: "myrig"}
+
+	got := d.getStartCommand(&beads.RoleConfig{}, parsed)
+	if !strings.Contains(got, "codex") {
+		t.Fatalf("expected resolved codex command, got %q", got)
+	}
+	if strings.Contains(got, "claude --dangerously-skip-permissions") {
+		t.Fatalf("did not expect hardcoded claude command, got %q", got)
+	}
+}
+
+func TestGetStartCommand_ExplicitOverrideStillWinsWithNonClaudeDefault(t *testing.T) {
+	townRoot := t.TempDir()
+	writeDaemonAgentStub(t, townRoot, "codex")
+
+	settings := config.NewTownSettings()
+	settings.DefaultAgent = "codex"
+	if err := config.SaveTownSettings(config.TownSettingsPath(townRoot), settings); err != nil {
+		t.Fatalf("SaveTownSettings: %v", err)
+	}
+
+	d := &Daemon{
+		config: &Config{TownRoot: townRoot},
+		logger: log.New(io.Discard, "", 0),
+	}
+	parsed := &ParsedIdentity{RoleType: "witness", RigName: "myrig"}
+	roleCfg := &beads.RoleConfig{StartCommand: "exec echo explicit-daemon-override"}
+
+	got := d.getStartCommand(roleCfg, parsed)
+	want := "exec env -u CLAUDECODE NODE_OPTIONS='' echo explicit-daemon-override"
+	if got != want {
+		t.Fatalf("getStartCommand() = %q, want %q", got, want)
+	}
+}
+
+func writeDaemonAgentStub(t *testing.T, rootDir, name string) {
+	t.Helper()
+
+	binDir := filepath.Join(rootDir, "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatalf("mkdir bin: %v", err)
+	}
+
+	path := filepath.Join(binDir, name)
+	stub := []byte("#!/bin/sh\nexit 0\n")
+	mode := os.FileMode(0o755)
+	if runtime.GOOS == "windows" {
+		path += ".cmd"
+		stub = []byte("@echo off\r\nexit /b 0\r\n")
+		mode = 0o644
+	}
+	if err := os.WriteFile(path, stub, mode); err != nil {
+		t.Fatalf("write %s stub: %v", name, err)
+	}
+
+	originalPath := os.Getenv("PATH")
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+originalPath)
 }
 
 func TestParseLifecycleRequest_RestartAndShutdown(t *testing.T) {
